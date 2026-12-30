@@ -1,0 +1,602 @@
+//@version=6
+strategy(
+     title                   = "Golden 3-Candle Apex Strategy (CRT + 3-Bar + FVG + Sneaky)",
+     shorttitle              = "Golden 3C Apex",
+     overlay                 = true,
+     initial_capital         = 50000,
+     margin_long             = 0,
+     margin_short            = 0,
+     default_qty_type        = strategy.fixed,
+     default_qty_value       = 1,
+     commission_type         = strategy.commission.cash_per_contract,
+     commission_value        = 0.85,
+     slippage                = 1,
+     calc_on_every_tick      = false,
+     process_orders_on_close = false,
+     max_lines_count         = 500,
+     max_boxes_count         = 500,
+     max_labels_count        = 500)
+
+// ============================================================================
+// 1. INPUTS — 4 PROVEN 3-CANDLE ENGINES + SHARED APEX 50K SHIELD
+// ============================================================================
+
+// --- Toggle Each 3-Candle Engine (A/B Test Solo or Combined) ---
+string grpEngines      = "1. 3-Candle Engines (Toggle Individually)"
+bool   useMorningCRT   = input.bool(true,  "Engine 1: Morning CRT (9:00-9:30 Judas Sweep)", group=grpEngines, tooltip="Sweeps 9:00-9:30 EST High/Low and reclaims back inside on 5m.")
+bool   useDailyCRT     = input.bool(true,  "Engine 2: Daily CRT (Sneaky Pivot PDH/PDL)", group=grpEngines, tooltip="Sweeps Previous Day High/Low and reclaims back inside.")
+bool   use3BarPlay     = input.bool(true,  "Engine 3: 3-Bar Play (9:30 ORB Momentum)", group=grpEngines, tooltip="Wide igniting breakout bar -> tight resting bar holding upper/lower 50% -> Bar 3 trigger.")
+bool   useFvgRetest    = input.bool(true,  "Engine 4: ICT 3-Candle FVG Retest (Limit Order)", group=grpEngines, tooltip="3-candle displacement Fair Value Gap in 9:30-11:00 killzone -> Limit entry at FVG.")
+
+// --- Schedule & Apex Flatten ---
+string grpTime         = "2. Morning Schedule & Apex Flatten"
+string rthSession      = input.session("0930-1600", "RTH Session for PDH/PDL (EST)", group=grpTime)
+string rangeSession    = input.session("0900-0930", "Morning Range Box (EST)", group=grpTime)
+string morningWindow   = input.session("0930-1100", "Morning Killzone Window (EST)", group=grpTime, tooltip="Active window for Morning CRT, 3-Bar Play, and ICT FVG.")
+string dailyWindow     = input.session("0930-1500", "Daily Sneaky Pivot Window (EST)", group=grpTime, tooltip="Active window for PDH/PDL Sneaky Pivot sweeps.")
+bool   flattenEOD      = input.bool(true, "Mandatory Apex Flatten Before 2:00 PM PST", group=grpTime)
+string eodSession      = input.session("1645-1700", "Flatten Window (EST = 1:45-2:00 PM PST)", group=grpTime)
+string tz              = input.string("America/New_York", "Exchange Timezone", group=grpTime)
+
+// --- Apex 50K Risk & 10-Account Sizing ---
+string grpApex         = "3. Apex 50K Risk & Sizing (10-Account Safe)"
+float  maxRiskUSD      = input.float(500.0, "Max Risk Per Trade ($)", minval=50.0, maxval=900.0, step=25.0, group=grpApex)
+int    maxContracts    = input.int(15, "Max Micro Contracts Cap", minval=1, maxval=50, group=grpApex)
+float  commPerSide     = input.float(0.85, "Est. Commission Per Side ($/ct)", minval=0.0, maxval=10.0, step=0.05, group=grpApex)
+int    maxTradesDay    = input.int(2, "Max Trades Per Day", minval=1, maxval=5, group=grpApex)
+bool   useDailyLossCap = input.bool(true, "Enable Daily Loss Lockout", group=grpApex)
+float  dailyLossCapUSD = input.float(700.0, "Daily Loss Lockout ($)", minval=100.0, maxval=950.0, step=50.0, group=grpApex)
+
+// --- Stops, Targets & Breakeven Protection ---
+string grpRisk         = "4. Stops, Targets & Breakeven"
+int    entryBufTicks   = input.int(1, "Stop-Entry Buffer (Ticks)", minval=0, maxval=10, group=grpRisk)
+int    slBufTicks      = input.int(4, "Stop-Loss Buffer (Ticks)", minval=0, maxval=40, group=grpRisk)
+int    minSlTicks      = input.int(12, "Min Stop Distance (Ticks, 12 = 3 pts MES/MNQ)", minval=4, maxval=100, group=grpRisk, tooltip="Prevents ultra-tiny stops from over-sizing contracts.")
+int    stopValidBars   = input.int(2, "Pending Stop Valid Bars", minval=1, maxval=6, group=grpRisk)
+int    fvgValidBars    = input.int(4, "Pending FVG Limit Valid Bars", minval=1, maxval=12, group=grpRisk)
+float  targetRR        = input.float(2.5, "Default Target (R Multiple)", minval=1.0, maxval=6.0, step=0.25, group=grpRisk)
+bool   pdhUseOppTarget = input.bool(true, "Daily Sneaky Pivot: Target Opposite PDH/PDL", group=grpRisk)
+float  pdhMinRR        = input.float(1.5, "Daily Sneaky Pivot: Min R:R to Opposite PDH/PDL", minval=0.5, maxval=4.0, step=0.1, group=grpRisk)
+bool   useBE           = input.bool(true, "Move Stop to Breakeven (Apex Trailing DD Guard)", group=grpRisk)
+float  beTriggerR      = input.float(1.25, "Breakeven Trigger (R Multiple)", minval=0.5, maxval=3.0, step=0.25, group=grpRisk)
+int    beOffsetTicks   = input.int(2, "Breakeven Offset (Ticks)", minval=0, maxval=10, group=grpRisk)
+
+// --- Pattern & Trend Filters ---
+string grpFilters      = "5. Pattern & Trend Filters"
+bool   useHtfFilter    = input.bool(true, "Align All Engines With 4H 20 EMA (Proven Edge)", group=grpFilters)
+string htfTf           = input.timeframe("240", "HTF Trend Timeframe", group=grpFilters)
+int    htfEmaLen       = input.int(20, "HTF EMA Length", minval=5, maxval=200, group=grpFilters)
+bool   useVwapCont     = input.bool(true, "3-Bar Play & FVG: Align With Session VWAP", group=grpFilters)
+float  ignAtrMult      = input.float(0.9, "3-Bar Play: Min Igniting Bar Size (x ATR)", minval=0.3, maxval=3.0, step=0.1, group=grpFilters)
+float  restMaxRatio    = input.float(0.65, "3-Bar Play: Max Resting Bar / Igniting Bar Ratio", minval=0.2, maxval=1.0, step=0.05, group=grpFilters)
+float  fvgFillPct      = input.float(50.0, "ICT FVG Limit Fill Depth (% of Gap, 50 = CE)", minval=0.0, maxval=100.0, step=10.0, group=grpFilters)
+int    dailySwpBars    = input.int(3, "Daily Sneaky Pivot: Sweep Lookback Bars", minval=1, maxval=8, group=grpFilters)
+bool   allowLongs      = input.bool(true, "Allow Longs", group=grpFilters)
+bool   allowShorts     = input.bool(true, "Allow Shorts", group=grpFilters)
+
+// --- Visuals & Tradovate Ticket ---
+string grpVis          = "6. Visuals & Tradovate Order Ticket"
+bool   showLevels      = input.bool(true, "Show 9:00-9:30 Box & PDH/PDL Lines", group=grpVis)
+bool   showBracket     = input.bool(true, "Plot Active Entry / SL / TP Bracket", group=grpVis)
+bool   showPriceTags   = input.bool(true, "Show Right-Edge Price Tags", group=grpVis)
+bool   showTicket      = input.bool(true, "Show Tradovate Order Ticket", group=grpVis)
+string ticketPosStr    = input.string("Middle Left", "Ticket Position", options=["Middle Left", "Bottom Left", "Bottom Right", "Top Left", "Top Right"], group=grpVis)
+
+// ============================================================================
+// 2. GLOBAL INDICATORS & HELPERS
+// ============================================================================
+
+float atr14   = ta.atr(14)
+float vwapVal = ta.vwap(hlc3)
+[htfClose, htfEma] = request.security(syminfo.tickerid, htfTf, [close[1], ta.ema(close, htfEmaLen)[1]], barmerge.gaps_off, barmerge.lookahead_on)
+bool htfBull = na(htfClose) or na(htfEma) or (htfClose >= htfEma)
+bool htfBear = na(htfClose) or na(htfEma) or (htfClose <= htfEma)
+
+f_roundTick(float p) =>
+    na(p) ? na : math.round(p / syminfo.mintick) * syminfo.mintick
+
+// ============================================================================
+// 3. SESSION TRACKING: RTH PDH/PDL + 9:00-9:30 AM EST BOX
+// ============================================================================
+
+bool inRTH       = not na(time(timeframe.period, rthSession, tz))
+bool inBox       = not na(time(timeframe.period, rangeSession, tz))
+bool inMornWin   = not na(time(timeframe.period, morningWindow, tz))
+bool inDailyWin  = not na(time(timeframe.period, dailyWindow, tz))
+bool inEodWin    = not na(time(timeframe.period, eodSession, tz))
+
+int  nyDayId     = year(time, tz) * 10000 + month(time, tz) * 100 + dayofmonth(time, tz)
+bool newNyDay    = not na(nyDayId[1]) and (nyDayId != nyDayId[1])
+bool newRTH      = inRTH and (not inRTH[1] or newNyDay)
+bool boxStart    = inBox and (not inBox[1] or newNyDay)
+bool boxDoneNow  = not inBox and inBox[1]
+
+// RTH PDH/PDL trackers
+var float curRthHi = na
+var float curRthLo = na
+var float pdh      = na
+var float pdl      = na
+var int   barsRTH  = 0
+var line  lPDH     = na
+var line  lPDL     = na
+
+// 9:00-9:30 Box trackers
+var float boxHi         = na
+var float boxLo         = na
+var bool  boxReady      = false
+var bool  sweptBoxHi    = false
+var bool  sweptBoxLo    = false
+var float swpBoxHiExt   = na
+var float swpBoxLoExt   = na
+var bool  mornCrtUsed   = false
+var bool  threeBarUsed  = false
+var bool  fvgUsed       = false
+var box   bRange        = na
+var line  lBoxHi        = na
+var line  lBoxLo        = na
+
+// Daily P&L & trade counters
+var int   tradesToday     = 0
+var float dayStartNetProf = 0.0
+
+if newNyDay
+    dayStartNetProf := strategy.netprofit
+    tradesToday     := 0
+
+if boxStart
+    boxHi        := high
+    boxLo        := low
+    boxReady     := false
+    sweptBoxHi   := false
+    sweptBoxLo   := false
+    swpBoxHiExt  := na
+    swpBoxLoExt  := na
+    mornCrtUsed  := false
+    threeBarUsed := false
+    fvgUsed      := false
+    if showLevels
+        bRange := box.new(bar_index, high, bar_index, low, border_color=color.new(#f59e0b, 10), border_width=1, bgcolor=color.new(#f59e0b, 88))
+        lBoxHi := na
+        lBoxLo := na
+else if inBox
+    boxHi := na(boxHi) ? high : math.max(boxHi, high)
+    boxLo := na(boxLo) ? low  : math.min(boxLo, low)
+    if showLevels and not na(bRange)
+        box.set_top(bRange, boxHi)
+        box.set_bottom(bRange, boxLo)
+        box.set_right(bRange, bar_index)
+
+if boxDoneNow and not na(boxHi) and not na(boxLo)
+    boxReady := true
+    if showLevels
+        lBoxHi := line.new(bar_index, boxHi, bar_index, boxHi, color=color.new(#f59e0b, 20), width=1, style=line.style_dashed)
+        lBoxLo := line.new(bar_index, boxLo, bar_index, boxLo, color=color.new(#f59e0b, 20), width=1, style=line.style_dashed)
+
+if boxReady and inMornWin and showLevels
+    if not na(lBoxHi)
+        line.set_x2(lBoxHi, bar_index)
+    if not na(lBoxLo)
+        line.set_x2(lBoxLo, bar_index)
+
+if newRTH
+    pdh      := curRthHi
+    pdl      := curRthLo
+    curRthHi := high
+    curRthLo := low
+    barsRTH  := 1
+    if showLevels and not na(pdh) and not na(pdl)
+        lPDH := line.new(bar_index, pdh, bar_index, pdh, color=color.new(#a855f7, 15), width=2)
+        lPDL := line.new(bar_index, pdl, bar_index, pdl, color=color.new(#a855f7, 15), width=2)
+else if inRTH
+    curRthHi := na(curRthHi) ? high : math.max(curRthHi, high)
+    curRthLo := na(curRthLo) ? low  : math.min(curRthLo, low)
+    barsRTH  += 1
+    if showLevels
+        if not na(lPDH)
+            line.set_x2(lPDH, bar_index)
+        if not na(lPDL)
+            line.set_x2(lPDL, bar_index)
+
+if boxReady and inMornWin
+    if high > boxHi
+        sweptBoxHi  := true
+        swpBoxHiExt := na(swpBoxHiExt) ? high : math.max(swpBoxHiExt, high)
+    if low < boxLo
+        sweptBoxLo  := true
+        swpBoxLoExt := na(swpBoxLoExt) ? low : math.min(swpBoxLoExt, low)
+
+float todayRealizedPnL = strategy.netprofit - dayStartNetProf
+bool  dailyLossLocked  = useDailyLossCap and (todayRealizedPnL <= -dailyLossCapUSD)
+float remainingDayRisk = useDailyLossCap ? math.max(0.0, dailyLossCapUSD + todayRealizedPnL) : maxRiskUSD
+float allowedTradeRisk = math.min(maxRiskUSD, remainingDayRisk)
+
+// ============================================================================
+// 4. ORDER, POSITION & BREAKEVEN STATE MANAGEMENT
+// ============================================================================
+
+var int    pendingDir      = 0       // 1 = Long, -1 = Short
+var string pendingOrdType  = ""      // "STOP" or "LIMIT"
+var int    pendingBarsLeft = 0
+var int    activeQty       = 0
+var string activeSetupName = ""
+var float  activeEntry     = na
+var float  activeStop      = na
+var float  activeTP        = na
+var float  activeRiskPts   = na
+var float  activeRiskUSD   = na
+var float  activeRR        = na
+var bool   beMoved         = false
+
+bool flatNow          = strategy.position_size == 0
+bool longNow          = strategy.position_size > 0
+bool shortNow         = strategy.position_size < 0
+bool justEntered      = (strategy.position_size != 0) and (strategy.position_size[1] == 0)
+bool justExited       = (strategy.position_size == 0) and (strategy.position_size[1] != 0)
+bool sameBarRoundTrip = flatNow and (strategy.position_size[1] == 0) and (strategy.closedtrades > nz(strategy.closedtrades[1]))
+
+if newNyDay and pendingDir != 0
+    strategy.cancel_all()
+    pendingDir      := 0
+    pendingOrdType  := ""
+    pendingBarsLeft := 0
+    activeQty       := 0
+    activeSetupName := ""
+    activeEntry     := na
+    activeStop      := na
+    activeTP        := na
+    activeRiskPts   := na
+    activeRiskUSD   := na
+    activeRR        := na
+    beMoved         := false
+
+if justEntered
+    tradesToday     += 1
+    pendingDir      := 0
+    pendingOrdType  := ""
+    pendingBarsLeft := 0
+else if sameBarRoundTrip
+    tradesToday     += 1
+    pendingDir      := 0
+    pendingOrdType  := ""
+    pendingBarsLeft := 0
+    activeQty       := 0
+    activeSetupName := ""
+    activeEntry     := na
+    activeStop      := na
+    activeTP        := na
+    activeRiskPts   := na
+    activeRiskUSD   := na
+    activeRR        := na
+    beMoved         := false
+
+if flatNow and pendingDir != 0
+    pendingBarsLeft -= 1
+    if pendingBarsLeft <= 0
+        strategy.cancel_all()
+        pendingDir      := 0
+        pendingOrdType  := ""
+        activeQty       := 0
+        activeSetupName := ""
+        activeEntry     := na
+        activeStop      := na
+        activeTP        := na
+        activeRiskPts   := na
+        activeRiskUSD   := na
+        activeRR        := na
+
+if justExited and pendingDir == 0
+    activeQty       := 0
+    activeSetupName := ""
+    activeEntry     := na
+    activeStop      := na
+    activeTP        := na
+    activeRiskPts   := na
+    activeRiskUSD   := na
+    activeRR        := na
+    beMoved         := false
+
+if longNow and not na(activeEntry) and not na(activeRiskPts)
+    if useBE and not beMoved and high >= (activeEntry + activeRiskPts * beTriggerR)
+        activeStop := f_roundTick(activeEntry + beOffsetTicks * syminfo.mintick)
+        beMoved    := true
+    strategy.exit("Long Exit", from_entry="Long", limit=activeTP, stop=activeStop, comment_profit="TP", comment_loss=(beMoved ? "BE" : "SL"))
+
+if shortNow and not na(activeEntry) and not na(activeRiskPts)
+    if useBE and not beMoved and low <= (activeEntry - activeRiskPts * beTriggerR)
+        activeStop := f_roundTick(activeEntry - beOffsetTicks * syminfo.mintick)
+        beMoved    := true
+    strategy.exit("Short Exit", from_entry="Short", limit=activeTP, stop=activeStop, comment_profit="TP", comment_loss=(beMoved ? "BE" : "SL"))
+
+if flattenEOD and inEodWin
+    if pendingDir != 0
+        strategy.cancel_all()
+        pendingDir      := 0
+        pendingOrdType  := ""
+        pendingBarsLeft := 0
+    if not flatNow
+        strategy.close_all(comment="EOD")
+
+// ============================================================================
+// 5. FOUR 3-CANDLE ENGINE SIGNALS
+// ============================================================================
+
+bool baseScanOK = not (flattenEOD and inEodWin) and not dailyLossLocked and flatNow and pendingDir == 0 and tradesToday < maxTradesDay
+bool longBiasOK  = allowLongs  and (not useHtfFilter or htfBull)
+bool shortBiasOK = allowShorts and (not useHtfFilter or htfBear)
+
+float ptVal    = syminfo.pointvalue
+float rtComm   = commPerSide * 2.0
+float minSlPts = minSlTicks * syminfo.mintick
+float pdRange  = (not na(pdh) and not na(pdl)) ? (pdh - pdl) : na
+bool  pdOK     = not na(pdh) and not na(pdl) and not na(pdRange) and pdRange > 0
+
+// --- Engine 1: Morning CRT (9:00-9:30 Judas Sweep) ---
+bool e1Long  = useMorningCRT and boxReady and inMornWin and not mornCrtUsed and longBiasOK  and sweptBoxLo and close > boxLo and close < boxHi and close > open
+bool e1Short = useMorningCRT and boxReady and inMornWin and not mornCrtUsed and shortBiasOK and sweptBoxHi and close < boxHi and close > boxLo and close < open
+
+// --- Engine 2: Daily CRT (Sneaky Pivot PDH/PDL) ---
+int maxLookD = math.min(dailySwpBars, math.max(0, barsRTH - 1))
+bool swpPdl = false
+bool swpPdh = false
+float swpPdlExt = low
+float swpPdhExt = high
+if pdOK and inRTH
+    for i = 0 to maxLookD
+        if low[i] < pdl
+            swpPdl := true
+        if high[i] > pdh
+            swpPdh := true
+        swpPdlExt := math.min(swpPdlExt, low[i])
+        swpPdhExt := math.max(swpPdhExt, high[i])
+
+bool e2Long  = useDailyCRT and pdOK and inRTH and inDailyWin and longBiasOK  and swpPdl and close > pdl and close > open and ((high - pdl) / pdRange * 100.0 <= 50.0)
+bool e2Short = useDailyCRT and pdOK and inRTH and inDailyWin and shortBiasOK and swpPdh and close < pdh and close < open and ((pdh - low) / pdRange * 100.0 <= 50.0)
+
+// --- Engine 3: 3-Bar Play (ORB Momentum Continuation) ---
+float rng0   = high - low
+float rng1   = bar_index >= 1 ? (high[1] - low[1]) : 0.0
+float body1  = bar_index >= 1 ? math.abs(close[1] - open[1]) : 0.0
+float mid1   = bar_index >= 1 ? (high[1] + low[1]) * 0.5 : close
+bool  ignUp  = bar_index >= 1 and close[1] > open[1] and rng1 >= ignAtrMult * atr14[1] and (rng1 > 0 and body1 / rng1 >= 0.50) and boxReady and close[1] > boxHi
+bool  ignDn  = bar_index >= 1 and close[1] < open[1] and rng1 >= ignAtrMult * atr14[1] and (rng1 > 0 and body1 / rng1 >= 0.50) and boxReady and close[1] < boxLo
+bool  restUp = ignUp and rng0 > 0 and rng0 <= restMaxRatio * rng1 and low >= mid1 and high <= high[1] + 2 * syminfo.mintick
+bool  restDn = ignDn and rng0 > 0 and rng0 <= restMaxRatio * rng1 and high <= mid1 and low >= low[1] - 2 * syminfo.mintick
+
+bool e3Long  = use3BarPlay and boxReady and inMornWin and not threeBarUsed and longBiasOK  and (not useVwapCont or close > vwapVal) and restUp
+bool e3Short = use3BarPlay and boxReady and inMornWin and not threeBarUsed and shortBiasOK and (not useVwapCont or close < vwapVal) and restDn
+
+// --- Engine 4: ICT 3-Candle FVG Retest (Killzone Limit Order) ---
+bool fvgBullDisp = bar_index >= 2 and low > high[2] and close[1] > open[1] and (high[1] - low[1] > 0 and (close[1] - open[1]) / (high[1] - low[1]) >= 0.50) and (low - high[2] >= 2 * syminfo.mintick)
+bool fvgBearDisp = bar_index >= 2 and high < low[2] and close[1] < open[1] and (high[1] - low[1] > 0 and (open[1] - close[1]) / (high[1] - low[1]) >= 0.50) and (low[2] - high >= 2 * syminfo.mintick)
+bool fvgBullCtx  = boxReady and (sweptBoxLo or close > boxHi)
+bool fvgBearCtx  = boxReady and (sweptBoxHi or close < boxLo)
+
+bool e4Long  = useFvgRetest and inMornWin and not fvgUsed and longBiasOK  and (not useVwapCont or close > vwapVal) and fvgBullDisp and fvgBullCtx
+bool e4Short = useFvgRetest and inMornWin and not fvgUsed and shortBiasOK and (not useVwapCont or close < vwapVal) and fvgBearDisp and fvgBearCtx
+
+// --- Priority Execution (1 order armed at a time) ---
+bool   firedLong  = false
+bool   firedShort = false
+string firedTag   = ""
+
+if baseScanOK
+    // LONG PRIORITY: Golden/Morning CRT -> Daily Sneaky -> 3-Bar Play -> ICT FVG Limit
+    if e1Long or e2Long or e3Long or e4Long
+        bool   isLimit = false
+        string sName   = ""
+        float  lEntry  = na
+        float  lStop   = na
+        float  lTP     = na
+        int    vBars   = stopValidBars
+
+        if e1Long
+            sName  := (pdOK and swpPdl) ? "GOLDEN CRT L" : "MORN CRT L"
+            lEntry := f_roundTick(high + entryBufTicks * syminfo.mintick)
+            lStop  := f_roundTick(math.min(nz(swpBoxLoExt, low), low) - slBufTicks * syminfo.mintick)
+            lTP    := f_roundTick(lEntry + math.max(lEntry - lStop, minSlPts) * targetRR)
+        else if e2Long
+            sName  := "SNEAKY PDH L"
+            lEntry := f_roundTick(high + entryBufTicks * syminfo.mintick)
+            lStop  := f_roundTick(swpPdlExt - slBufTicks * syminfo.mintick)
+            float rTmp = math.max(lEntry - lStop, minSlPts)
+            float oppRR = rTmp > 0 ? (pdh - lEntry) / rTmp : 0.0
+            lTP    := (pdhUseOppTarget and oppRR >= pdhMinRR) ? f_roundTick(pdh) : f_roundTick(lEntry + rTmp * targetRR)
+        else if e3Long
+            sName  := "3-BAR PLAY L"
+            lEntry := f_roundTick(high + entryBufTicks * syminfo.mintick)
+            lStop  := f_roundTick(low - slBufTicks * syminfo.mintick)
+            lTP    := f_roundTick(lEntry + math.max(lEntry - lStop, minSlPts) * targetRR)
+        else if e4Long
+            isLimit := true
+            sName   := "ICT FVG L"
+            vBars   := fvgValidBars
+            float gap = low - high[2]
+            lEntry  := f_roundTick(low - gap * (fvgFillPct / 100.0))
+            lStop   := f_roundTick(math.min(low[1], low[2]) - slBufTicks * syminfo.mintick)
+            lTP     := f_roundTick(lEntry + math.max(lEntry - lStop, minSlPts) * targetRR)
+
+        float lRisk = lEntry - lStop
+        if lRisk >= minSlPts and lTP > lEntry
+            float riskPerCt = lRisk * ptVal + rtComm
+            int   lQty      = riskPerCt > 0 ? math.min(int(math.floor(allowedTradeRisk / riskPerCt)), maxContracts) : 0
+            if lQty >= 1
+                firedLong       := true
+                firedTag        := sName
+                activeSetupName := sName
+                activeQty       := lQty
+                activeEntry     := lEntry
+                activeStop      := lStop
+                activeTP        := lTP
+                activeRiskPts   := lRisk
+                activeRiskUSD   := lQty * riskPerCt
+                activeRR        := (lTP - lEntry) / lRisk
+                beMoved         := false
+                pendingDir      := 1
+                pendingOrdType  := isLimit ? "LIMIT" : "STOP"
+                pendingBarsLeft := vBars
+
+                if e1Long
+                    mornCrtUsed := true
+                else if not e2Long and e3Long
+                    threeBarUsed := true
+                else if not e2Long and not e3Long and e4Long
+                    fvgUsed := true
+
+                if isLimit
+                    strategy.entry("Long", strategy.long, qty=lQty, limit=lEntry, comment=sName)
+                else
+                    strategy.entry("Long", strategy.long, qty=lQty, stop=lEntry, comment=sName)
+
+                strategy.exit("Long Exit", from_entry="Long", limit=lTP, stop=lStop, comment_profit="TP", comment_loss="SL")
+                alert(sName + " " + syminfo.ticker + " | " + (isLimit ? "BUY LIMIT " : "BUY STOP ") + str.tostring(lQty) + " @ " + str.tostring(lEntry, format.mintick) + " | SL: " + str.tostring(lStop, format.mintick) + " (-$" + str.tostring(math.round(activeRiskUSD)) + ") | TP: " + str.tostring(lTP, format.mintick), alert.freq_once_per_bar_close)
+
+    // SHORT PRIORITY
+    if not firedLong and (e1Short or e2Short or e3Short or e4Short)
+        bool   isLimit = false
+        string sName   = ""
+        float  sEntry  = na
+        float  sStop   = na
+        float  sTP     = na
+        int    vBars   = stopValidBars
+
+        if e1Short
+            sName  := (pdOK and swpPdh) ? "GOLDEN CRT S" : "MORN CRT S"
+            sEntry := f_roundTick(low - entryBufTicks * syminfo.mintick)
+            sStop  := f_roundTick(math.max(nz(swpBoxHiExt, high), high) + slBufTicks * syminfo.mintick)
+            sTP    := f_roundTick(sEntry - math.max(sStop - sEntry, minSlPts) * targetRR)
+        else if e2Short
+            sName  := "SNEAKY PDL S"
+            sEntry := f_roundTick(low - entryBufTicks * syminfo.mintick)
+            sStop  := f_roundTick(swpPdhExt + slBufTicks * syminfo.mintick)
+            float rTmp = math.max(sStop - sEntry, minSlPts)
+            float oppRR = rTmp > 0 ? (sEntry - pdl) / rTmp : 0.0
+            sTP    := (pdhUseOppTarget and oppRR >= pdhMinRR) ? f_roundTick(pdl) : f_roundTick(sEntry - rTmp * targetRR)
+        else if e3Short
+            sName  := "3-BAR PLAY S"
+            sEntry := f_roundTick(low - entryBufTicks * syminfo.mintick)
+            sStop  := f_roundTick(high + slBufTicks * syminfo.mintick)
+            sTP    := f_roundTick(sEntry - math.max(sStop - sEntry, minSlPts) * targetRR)
+        else if e4Short
+            isLimit := true
+            sName   := "ICT FVG S"
+            vBars   := fvgValidBars
+            float gap = low[2] - high
+            sEntry  := f_roundTick(high + gap * (fvgFillPct / 100.0))
+            sStop   := f_roundTick(math.max(high[1], high[2]) + slBufTicks * syminfo.mintick)
+            sTP     := f_roundTick(sEntry - math.max(sStop - sEntry, minSlPts) * targetRR)
+
+        float sRisk = sStop - sEntry
+        if sRisk >= minSlPts and sTP < sEntry
+            float riskPerCt = sRisk * ptVal + rtComm
+            int   sQty      = riskPerCt > 0 ? math.min(int(math.floor(allowedTradeRisk / riskPerCt)), maxContracts) : 0
+            if sQty >= 1
+                firedShort      := true
+                firedTag        := sName
+                activeSetupName := sName
+                activeQty       := sQty
+                activeEntry     := sEntry
+                activeStop      := sStop
+                activeTP        := sTP
+                activeRiskPts   := sRisk
+                activeRiskUSD   := sQty * riskPerCt
+                activeRR        := (sEntry - sTP) / sRisk
+                beMoved         := false
+                pendingDir      := -1
+                pendingOrdType  := isLimit ? "LIMIT" : "STOP"
+                pendingBarsLeft := vBars
+
+                if e1Short
+                    mornCrtUsed := true
+                else if not e2Short and e3Short
+                    threeBarUsed := true
+                else if not e2Short and not e3Short and e4Short
+                    fvgUsed := true
+
+                if isLimit
+                    strategy.entry("Short", strategy.short, qty=sQty, limit=sEntry, comment=sName)
+                else
+                    strategy.entry("Short", strategy.short, qty=sQty, stop=sEntry, comment=sName)
+
+                strategy.exit("Short Exit", from_entry="Short", limit=sTP, stop=sStop, comment_profit="TP", comment_loss="SL")
+                alert(sName + " " + syminfo.ticker + " | " + (isLimit ? "SELL LIMIT " : "SELL STOP ") + str.tostring(sQty) + " @ " + str.tostring(sEntry, format.mintick) + " | SL: " + str.tostring(sStop, format.mintick) + " (-$" + str.tostring(math.round(activeRiskUSD)) + ") | TP: " + str.tostring(sTP, format.mintick), alert.freq_once_per_bar_close)
+
+// ============================================================================
+// 6. PLOTS, PRICE TAGS & MIDDLE-LEFT TRADOVATE ORDER TICKET
+// ============================================================================
+
+plotshape(firedLong,  title="3C Long",  style=shape.triangleup,   location=location.belowbar, color=color.teal, text="LONG",  textcolor=color.teal, size=size.small)
+plotshape(firedShort, title="3C Short", style=shape.triangledown, location=location.abovebar, color=color.red,  text="SHORT", textcolor=color.red,  size=size.small)
+
+bool isLive  = not flatNow or pendingDir != 0
+bool plotBrk = showBracket and isLive
+pEntry = plot(plotBrk ? activeEntry : na, "Entry", color=color.new(color.white, 10), style=plot.style_linebr, linewidth=1)
+pStop  = plot(plotBrk ? activeStop  : na, "Stop",  color=color.new(color.red, 10),   style=plot.style_linebr, linewidth=2)
+pTP    = plot(plotBrk ? activeTP    : na, "TP",    color=color.new(color.teal, 10),  style=plot.style_linebr, linewidth=2)
+fill(pEntry, pStop, color=color.new(color.red, 85),  title="Risk Fill")
+fill(pEntry, pTP,   color=color.new(color.teal, 85), title="Reward Fill")
+
+var label lblEntry = na
+var label lblStop  = na
+var label lblTP    = na
+
+if barstate.islast
+    label.delete(lblEntry)
+    label.delete(lblStop)
+    label.delete(lblTP)
+    if showPriceTags and isLive and not na(activeEntry)
+        int xLbl = bar_index + 3
+        string sideWord = (longNow or pendingDir == 1) ? "BUY " : "SELL "
+        string ordWord  = pendingDir != 0 ? (pendingOrdType + " ") : ""
+        lblEntry := label.new(xLbl, activeEntry, sideWord + ordWord + str.tostring(activeQty) + " @ " + str.tostring(activeEntry, format.mintick), style=label.style_label_left, color=#334155, textcolor=color.white, size=size.small)
+        lblStop  := label.new(xLbl, activeStop,  (beMoved ? "BE " : "SL ") + str.tostring(activeStop, format.mintick), style=label.style_label_left, color=color.red, textcolor=color.white, size=size.small)
+        lblTP    := label.new(xLbl, activeTP,    "TP " + str.tostring(activeTP, format.mintick), style=label.style_label_left, color=color.teal, textcolor=color.white, size=size.small)
+
+string tPos = switch ticketPosStr
+    "Bottom Left"  => position.bottom_left
+    "Bottom Right" => position.bottom_right
+    "Top Left"     => position.top_left
+    "Top Right"    => position.top_right
+    => position.middle_left
+
+var table ticket = table.new(tPos, 2, 8, bgcolor=color.new(#0f172a, 5), border_color=#475569, border_width=1)
+
+if showTicket and barstate.islast
+    string stTxt =
+         longNow          ? "IN LONG (" + str.tostring(activeQty) + ")" :
+         shortNow         ? "IN SHORT (" + str.tostring(activeQty) + ")" :
+         pendingDir == 1  ? ("ARMED BUY " + pendingOrdType) :
+         pendingDir == -1 ? ("ARMED SELL " + pendingOrdType) :
+         dailyLossLocked  ? "DAILY LOCKOUT" :
+         tradesToday >= maxTradesDay ? "DONE FOR DAY" :
+         (inMornWin or inDailyWin) ? "SCANNING 3C" :
+         "WAITING 9:00 AM"
+    color stClr =
+         longNow or pendingDir == 1   ? color.teal :
+         shortNow or pendingDir == -1 ? color.red :
+         dailyLossLocked              ? color.orange :
+         color.white
+
+    string qtyTxt  = isLive ? (str.tostring(activeQty) + " cts | -$" + str.tostring(math.round(nz(activeRiskUSD)))) : ("Max $" + str.tostring(math.round(allowedTradeRisk)) + " risk")
+    string entTxt  = isLive and not na(activeEntry) ? (activeSetupName + " @ " + str.tostring(activeEntry, format.mintick)) : "—"
+    string slTxt   = isLive and not na(activeStop)  ? (str.tostring(activeStop, format.mintick) + " (" + str.tostring(nz(activeRiskPts), "#.##") + " pts)") : "—"
+    string tpTxt   = isLive and not na(activeTP)    ? (str.tostring(activeTP, format.mintick) + " (" + str.tostring(nz(activeRR, targetRR), "#.#") + "R)") : "—"
+    string bxTxt   = (na(boxHi) ? "—" : str.tostring(boxHi, format.mintick)) + " / " + (na(boxLo) ? "—" : str.tostring(boxLo, format.mintick))
+    string pdTxt   = (na(pdh) ? "—" : str.tostring(pdh, format.mintick)) + " / " + (na(pdl) ? "—" : str.tostring(pdl, format.mintick))
+    string pnlTxt  = (todayRealizedPnL >= 0 ? "+$" : "-$") + str.tostring(math.round(math.abs(todayRealizedPnL))) + " (" + str.tostring(tradesToday) + "/" + str.tostring(maxTradesDay) + ")"
+
+    table.cell(ticket, 0, 0, "GOLDEN 3C TICKET",  text_color=color.white,  bgcolor=#1e293b, text_size=size.small)
+    table.cell(ticket, 1, 0, stTxt,               text_color=stClr,        bgcolor=#1e293b, text_size=size.small)
+    table.cell(ticket, 0, 1, "Qty / Risk",        text_color=color.silver, bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 1, 1, qtyTxt,              text_color=color.white,  bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 0, 2, "Setup / Entry",     text_color=color.silver, bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 1, 2, entTxt,              text_color=color.white,  bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 0, 3, beMoved ? "Stop (BE)" : "Stop Loss", text_color=color.silver, bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 1, 3, slTxt,               text_color=color.red,    bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 0, 4, "Take Profit",       text_color=color.silver, bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 1, 4, tpTxt,               text_color=color.teal,   bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 0, 5, "9:00-9:30 H / L",   text_color=color.silver, bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 1, 5, bxTxt,               text_color=#f59e0b,      bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 0, 6, "PDH / PDL",         text_color=color.silver, bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 1, 6, pdTxt,               text_color=#c084fc,      bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 0, 7, "Today P&L",         text_color=color.silver, bgcolor=#0f172a, text_size=size.small)
+    table.cell(ticket, 1, 7, pnlTxt,              text_color=(todayRealizedPnL >= 0 ? color.teal : color.red), bgcolor=#0f172a, text_size=size.small)
