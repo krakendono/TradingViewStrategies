@@ -48,3 +48,17 @@ Unified Apex 50K 10-account strategy combining 4 empirically filtered 3-candle s
 | **Buyer/Seller Dominance ON (`55%`)** ⭐ | **+$5,712.90** | **$884.70** | 19 | **52.63%** | **3.594** | +$1,589.40 / +$4,123.50 |
 | RVOL ON (`1.0x` 20-bar Avg) | +$5,381.20 | $930.35 | 24 | 45.83% | 2.610 | +$947.30 / +$4,433.90 |
 | Session CVD Trend ON | +$346.30 | $886.05 | 17 | 29.41% | 1.128 | +$939.60 / -$593.30 |
+
+---
+
+## Engine 5 (`Flow-Confirmed Breakout`) Postmortem & Optimal Presets
+
+- **What hurt performance:** `9:30 Box` breakouts + `Allow Trend-Flip Override of 4H EMA = ON` flooded `MNQ1! 15m` with 19 extra trades (`24 -> 43`), crowding out `SNEAKY PDL S` (`+$3,229 -> +$961`) and doubling Max DD (`$930 -> $1,756`).
+- **What worked (`PDH/PDL Only` + `Override 4H EMA = OFF`):** Added 2 clean trend-aligned breakout winners on `MNQ1! 15m` with **zero increase in Max Drawdown**.
+
+### Final Proven Apex 50K Presets
+
+| Preset | Market & TF | Window | Key Settings | Net Profit | Max DD | Trades | Win % | Profit Factor | Largest Loss |
+|---|---|---|---|---:|---:|---:|---:|---:|---:|
+| **Daily Morning Engine** | **`MES1! 5m`** | 1 mo | Engines 1–4 ON (E5 OFF or PDH/PDL+4H), **`RVOL = 1.0x`** | **+$5,941.60** | **$680.40** | 20 | 50.00% | **3.106** | -$521.55 |
+| **3-Month Sniper Engine** | **`MNQ1! 15m`** | 3 mo | Engines 1–5 ON (**E5 = `PDH/PDL Only`, `Override = OFF`**), **`Buyer/Seller Dom = 55%`** | **+$7,113.00** | **$884.70** | 21 | **57.14%** | **4.230** | -$492.60 |
