@@ -1,0 +1,27 @@
+# Golden 3-Candle Apex Strategy (`golden_3candle_apex_v1.pine`)
+
+Unified Apex 50K 10-account strategy combining 4 empirically filtered 3-candle setups (`Morning CRT 9:00-9:30`, `Daily CRT / Sneaky Pivot PDH/PDL`, `3-Bar Play`, and `ICT 3-Candle FVG Retest`) with shared `$500` dynamic micro sizing, `$700` daily loss lockout, `4H 20 EMA` trend alignment, `BE @ 1.25R`, and `1:45 PM PST` flatten.
+
+## Live TradingView Edge Audit (`$50K` Capital, `$500` Risk, `$0.85/ct` Comm, `1` Tick Slippage)
+
+### 1. Out-of-Sample & Cross-Market Matrix (All 4 Engines ON)
+
+| Market & TF | Window | Net Profit | Max DD | Trades | Win % | Profit Factor | Long / Short Net | Largest Loss | Apex Check (`DD<$2K`, `Loss<$1K`) |
+|---|---|---:|---:|---:|---:|---:|---|---:|---|
+| **`MES1! 5m`** | Nov 29 – Dec 30 (1 mo) | **+$5,039.60 (+10.08%)** | **$1,139.25** | 22 | 45.45% | **2.354** | +$2,487.55 / +$2,552.05 | -$521.55 | **PASS** |
+| **`MES1! 15m`** | Sep 30 – Dec 30 (3 mo) | **+$4,375.30 (+8.75%)** | **$1,678.60** | 34 | 50.00% | **1.743** | -$923.95 / +$5,299.25 | -$513.00 | **PASS** |
+| **`MNQ1! 15m`** | Sep 30 – Dec 30 (3 mo) | **+$5,381.20 (+10.76%)** | **$930.35** | 24 | 45.83% | **2.610** | +$947.30 / +$4,433.90 | -$492.60 | **PASS** |
+| `MNQ1! 5m` | Nov 29 – Dec 30 (1 mo) | -$1,247.90 (-2.50%) | $2,347.60 | 17 | 17.65% | 0.674 | -$63.00 / -$1,184.90 | -$482.40 | **FAIL (Do Not Trade)** |
+
+- **Outlier Check (`MES1! 5m`):** Removing the #1 biggest winner (`#12 SNEAKY PDL S +$2,029`) still leaves **+$3,010.60** net profit and **PF `1.809`** across 21 trades.
+- **Max Consecutive Losses (`MES1! 5m`):** `3` | **Worst Single Day:** `-$507.00` net / `-$521.55` intraday.
+
+### 2. Solo Engine Attribution (`MES1! 5m`, 1 Month)
+
+| Engine | Net Profit | Max DD | Trades | Win % | Profit Factor |
+|---|---:|---:|---:|---:|---:|
+| **Engine 1: Morning CRT (9:00-9:30)** | +$1,795.60 | $1,171.75 | 13 | 38.46% | 1.629 |
+| **Engine 2: Daily CRT (Sneaky Pivot)** | +$2,836.85 | $423.40 | 6 | 66.67% | 33.514 |
+| **Engine 3: 3-Bar Play** | +$1,136.30 | $105.60 | 1 | 100.00% | — |
+| **Engine 4: ICT 3-Candle FVG Retest** | +$1,557.25 | $592.00 | 8 | 37.50% | 1.974 |
+| **All 4 Combined** | **+$5,039.60** | **$1,139.25** | **22** | **45.45%** | **2.354** |
