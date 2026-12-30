@@ -21,12 +21,19 @@ strategy(
 // 1. INPUTS — 4 3-CANDLE ENGINES + PROXY ORDER FLOW + APEX 50K SHIELD
 // ============================================================================
 
-// --- Toggle Each 3-Candle Engine ---
-string grpEngines      = "1. 3-Candle Engines (Toggle Individually)"
+// --- Toggle Each Engine ---
+string grpEngines      = "1. Strategy Engines (Toggle Individually)"
 bool   useMorningCRT   = input.bool(true,  "Engine 1: Morning CRT (9:00-9:30 Judas Sweep)", group=grpEngines)
 bool   useDailyCRT     = input.bool(true,  "Engine 2: Daily CRT (Sneaky Pivot PDH/PDL)", group=grpEngines)
 bool   use3BarPlay     = input.bool(true,  "Engine 3: 3-Bar Play (9:30 ORB Momentum)", group=grpEngines)
 bool   useFvgRetest    = input.bool(true,  "Engine 4: ICT 3-Candle FVG Retest (Limit Order)", group=grpEngines)
+bool   useFlowBreakout = input.bool(true,  "Engine 5: Flow-Confirmed Breakout (PDH/PDL or 9:30 Box)", group=grpEngines, tooltip="Catches trend-day breakdowns/breakouts (like Dec 30) using heavy Buyer/Seller flow + Volume + VWAP + CVD.")
+string brkLevelMode    = input.string("PDH/PDL or 9:30 Box", "Engine 5 Breakout Level", options=["PDH/PDL or 9:30 Box", "PDH/PDL Only", "9:30 Box Only"], group=grpEngines)
+bool   brkIgnoreHtf    = input.bool(true,  "Engine 5: Allow Trend-Flip Override of 4H EMA", group=grpEngines, tooltip="Lets a heavy-volume, order-flow-confirmed breakout fire even before the slow 4H 20 EMA flips direction.")
+float  brkMinDomPct    = input.float(65.0, "Engine 5: Min Buyer/Seller Flow Dominance (%)", minval=50.0, maxval=90.0, step=5.0, group=grpEngines)
+float  brkMinRvol      = input.float(1.2,  "Engine 5: Min Relative Volume (x 20-bar Avg)", minval=0.5, maxval=3.0, step=0.1, group=grpEngines)
+float  brkMinBodyPct   = input.float(55.0, "Engine 5: Min Breakout Candle Body (%)", minval=20.0, maxval=90.0, step=5.0, group=grpEngines)
+string brkSlMode       = input.string("Breakout Bar Extreme", "Engine 5 Stop Loss", options=["Breakout Bar Extreme", "Breakout Bar Midpoint"], group=grpEngines)
 
 // --- Free Proxy Order Flow (Intrabar Buyers vs. Sellers + Session CVD) ---
 string grpFlow         = "2. Proxy Order Flow (Buyers vs. Sellers & CVD)"
@@ -180,6 +187,7 @@ var float swpBoxLoExt   = na
 var bool  mornCrtUsed   = false
 var bool  threeBarUsed  = false
 var bool  fvgUsed       = false
+var bool  brkUsed       = false
 var box   bRange        = na
 var line  lBoxHi        = na
 var line  lBoxLo        = na
@@ -203,6 +211,7 @@ if boxStart
     mornCrtUsed  := false
     threeBarUsed := false
     fvgUsed      := false
+    brkUsed      := false
     if showLevels
         bRange := box.new(bar_index, high, bar_index, low, border_color=color.new(#f59e0b, 10), border_width=1, bgcolor=color.new(#f59e0b, 88))
         lBoxHi := na
@@ -426,12 +435,28 @@ bool fvgBearCtx  = boxReady and (sweptBoxHi or close < boxLo)
 bool e4Long  = useFvgRetest and inMornWin and not fvgUsed and longBiasOK  and (not useVwapCont or close > vwapVal) and fvgBullDisp and fvgBullCtx
 bool e4Short = useFvgRetest and inMornWin and not fvgUsed and shortBiasOK and (not useVwapCont or close < vwapVal) and fvgBearDisp and fvgBearCtx
 
+// --- Engine 5: Flow-Confirmed Breakout (Catches Trend-Day Reversals / Breakaways) ---
+float body0Pct   = rng0 > 0 ? (math.abs(close - open) / rng0 * 100.0) : 0.0
+bool  brkUpPdh   = pdOK and close > pdh and (bar_index >= 1 and close[1] <= pdh)
+bool  brkDnPdl   = pdOK and close < pdl and (bar_index >= 1 and close[1] >= pdl)
+bool  brkUpBox   = boxReady and inMornWin and close > boxHi and (bar_index >= 1 and close[1] <= boxHi)
+bool  brkDnBox   = boxReady and inMornWin and close < boxLo and (bar_index >= 1 and close[1] >= boxLo)
+
+bool  brkLvlLong = brkLevelMode == "PDH/PDL Only" ? brkUpPdh : (brkLevelMode == "9:30 Box Only" ? brkUpBox : (brkUpPdh or brkUpBox))
+bool  brkLvlShrt = brkLevelMode == "PDH/PDL Only" ? brkDnPdl : (brkLevelMode == "9:30 Box Only" ? brkDnBox : (brkDnPdl or brkDnBox))
+
+bool  brkHtfL    = brkIgnoreHtf or (not useHtfFilter or htfBull)
+bool  brkHtfS    = brkIgnoreHtf or (not useHtfFilter or htfBear)
+
+bool  e5Long     = useFlowBreakout and inRTH and inDailyWin and not brkUsed and allowLongs  and brkHtfL and brkLvlLong and close > open and body0Pct >= brkMinBodyPct and buyPct >= brkMinDomPct  and rvol >= brkMinRvol and close > vwapVal and cvdBull
+bool  e5Short    = useFlowBreakout and inRTH and inDailyWin and not brkUsed and allowShorts and brkHtfS and brkLvlShrt and close < open and body0Pct >= brkMinBodyPct and sellPct >= brkMinDomPct and rvol >= brkMinRvol and close < vwapVal and cvdBear
+
 // --- Priority Execution ---
 bool   firedLong  = false
 bool   firedShort = false
 
 if baseScanOK
-    if e1Long or e2Long or e3Long or e4Long
+    if e1Long or e2Long or e3Long or e4Long or e5Long
         bool   isLimit = false
         string sName   = ""
         float  lEntry  = na
@@ -464,6 +489,12 @@ if baseScanOK
             lEntry  := f_roundTick(low - gap * (fvgFillPct / 100.0))
             lStop   := f_roundTick(math.min(low[1], low[2]) - slBufTicks * syminfo.mintick)
             lTP     := f_roundTick(lEntry + math.max(lEntry - lStop, minSlPts) * targetRR)
+        else if e5Long
+            sName  := brkUpPdh ? "PDH BRK L" : "ORB BRK L"
+            lEntry := f_roundTick(high + entryBufTicks * syminfo.mintick)
+            float bBase = brkSlMode == "Breakout Bar Midpoint" ? ((high + low) * 0.5) : low
+            lStop  := f_roundTick(bBase - slBufTicks * syminfo.mintick)
+            lTP    := f_roundTick(lEntry + math.max(lEntry - lStop, minSlPts) * targetRR)
 
         float lRisk = lEntry - lStop
         if lRisk >= minSlPts and lTP > lEntry
@@ -490,6 +521,8 @@ if baseScanOK
                     threeBarUsed := true
                 else if not e2Long and not e3Long and e4Long
                     fvgUsed := true
+                else if not e2Long and not e3Long and not e4Long and e5Long
+                    brkUsed := true
 
                 if isLimit
                     strategy.entry("Long", strategy.long, qty=lQty, limit=lEntry, comment=sName)
@@ -499,7 +532,7 @@ if baseScanOK
                 strategy.exit("Long Exit", from_entry="Long", limit=lTP, stop=lStop, comment_profit="TP", comment_loss="SL")
                 alert(sName + " " + syminfo.ticker + " | " + (isLimit ? "BUY LIMIT " : "BUY STOP ") + str.tostring(lQty) + " @ " + str.tostring(lEntry, format.mintick) + " | SL: " + str.tostring(lStop, format.mintick) + " (-$" + str.tostring(math.round(activeRiskUSD)) + ") | TP: " + str.tostring(lTP, format.mintick) + " | Flow: " + str.tostring(math.round(buyPct)) + "% B", alert.freq_once_per_bar_close)
 
-    if not firedLong and (e1Short or e2Short or e3Short or e4Short)
+    if not firedLong and (e1Short or e2Short or e3Short or e4Short or e5Short)
         bool   isLimit = false
         string sName   = ""
         float  sEntry  = na
@@ -532,6 +565,12 @@ if baseScanOK
             sEntry  := f_roundTick(high + gap * (fvgFillPct / 100.0))
             sStop   := f_roundTick(math.max(high[1], high[2]) + slBufTicks * syminfo.mintick)
             sTP     := f_roundTick(sEntry - math.max(sStop - sEntry, minSlPts) * targetRR)
+        else if e5Short
+            sName  := brkDnPdl ? "PDL BRK S" : "ORB BRK S"
+            sEntry := f_roundTick(low - entryBufTicks * syminfo.mintick)
+            float bBase = brkSlMode == "Breakout Bar Midpoint" ? ((high + low) * 0.5) : high
+            sStop  := f_roundTick(bBase + slBufTicks * syminfo.mintick)
+            sTP    := f_roundTick(sEntry - math.max(sStop - sEntry, minSlPts) * targetRR)
 
         float sRisk = sStop - sEntry
         if sRisk >= minSlPts and sTP < sEntry
@@ -558,6 +597,8 @@ if baseScanOK
                     threeBarUsed := true
                 else if not e2Short and not e3Short and e4Short
                     fvgUsed := true
+                else if not e2Short and not e3Short and not e4Short and e5Short
+                    brkUsed := true
 
                 if isLimit
                     strategy.entry("Short", strategy.short, qty=sQty, limit=sEntry, comment=sName)
