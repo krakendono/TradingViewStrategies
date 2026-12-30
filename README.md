@@ -6,7 +6,8 @@ Personal archive of TradingView Pine Script v6 strategies, indicators, and backt
 
 | Strategy | Timeframe | Markets | Script | Notes |
 |---|---|---|---|---|
-| **The Sneaky Pivot (v2)** | `15m` | `NQ1!`, `MNQ1!`, `ES1!`, `YM1!` | [sneaky_pivot_v2.pine](strategies/sneaky-pivot/sneaky_pivot_v2.pine) | [Backtest & Analysis](strategies/sneaky-pivot/README.md) |
+| **The Sneaky Pivot (v3 — Apex 50K)** | `15m` | `MNQ1!`, `MES1!` | [sneaky_pivot_apex_v3.pine](strategies/sneaky-pivot/sneaky_pivot_apex_v3.pine) | Dynamic \$300 risk sizing, \$700 daily lock, Tradovate order ticket |
+| **The Sneaky Pivot (v2 — Baseline)** | `15m` | `NQ1!`, `ES1!`, `YM1!` | [sneaky_pivot_v2.pine](strategies/sneaky-pivot/sneaky_pivot_v2.pine) | [Backtest & Analysis](strategies/sneaky-pivot/README.md) |
 
 ## Quick TradingView Setup
 
