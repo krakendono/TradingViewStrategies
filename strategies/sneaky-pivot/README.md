@@ -46,3 +46,18 @@ Pine Script v6 implementation of the **"Sneaky Pivot"** intraday failed-breakout
 2. **Unrealized profit giveback:** 6 of 18 trades reached `+$2,475` to `+$13,845` MFE and gave back >`$44,000` combined (4 finished red). Next step: test `Enable Partial Take Profit = ON` (50% at Midpoint + Breakeven stop).
 3. **Opening-bar blowouts:** Every major winner entered at `10:00 AM NY` or later, while the worst loss (`-$9,270`, 231.5-pt stop) occurred on the `09:45 NY` bar. Next step: test `Wait for 1st Bar to Pass` + `Cap Max Stop Distance = 2.5x ATR`.
 4. **Position sizing:** 2 full `NQ` contracts (`$40/pt`) is oversized for `$50K` (40.65% drawdown). Test on `MNQ1!` and cross-check `ES1!` / `YM1!`.
+
+---
+
+## Apex 50K Edition (`v3`) Backtest Results (`MNQ1!` & `MES1!`)
+
+Tested live on TradingView (`50,000 USD` capital, `$0.85/contract` commission, `1` tick slippage, `ETH`, dynamic micro sizing, `Daily Loss Lockout = $700`).
+
+| Test | Symbol & TF | Risk / 4H EMA / Partial | Window | Net Profit | Max DD | Trades | Win % | PF | Largest Win | Largest Loss |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 (Base) | `MNQ1! 15m` | `$300` / OFF / ON | 3 mo | +$428.70 | $1,086.65 | 9 | 22.2% | 1.32 | +$1,133.80 | -$280.70 |
+| 4b | `MNQ1! 15m` | `$450` / ON / OFF | 3 mo | +$2,776.80 | $452.95 | 3 | 66.7% | 7.14 | +$2,267.60 | -$452.10 |
+| **3a (Best)** | **`MES1! 15m`** | **`$550` / ON / OFF** | **3 mo** | **+$3,789.55** | **$591.05** | **9** | **66.7%** | **5.18** | **+$1,269.90** | **-$521.80** |
+| 1c | `MES1! 5m` | `$450` / ON / OFF | 1 mo | +$2,114.70 | $688.75 | 6 | 50.0% | 4.19 | +$2,029.00 | -$415.20 |
+| **3c** | **`MES1! 5m`** | **`$550` / ON / OFF** | **1 mo** | **+$2,137.55** | **$796.30** | **6** | **50.0%** | **3.47** | **+$2,434.80** | **-$553.60** |
+| 1a | `MNQ1! 5m` | `$450` / ON / OFF | 1 mo | -$1,352.10 | $1,352.10 | 4 | 0.0% | 0.00 | $0.00 | -$397.40 |
