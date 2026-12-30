@@ -25,3 +25,26 @@ Unified Apex 50K 10-account strategy combining 4 empirically filtered 3-candle s
 | **Engine 3: 3-Bar Play** | +$1,136.30 | $105.60 | 1 | 100.00% | — |
 | **Engine 4: ICT 3-Candle FVG Retest** | +$1,557.25 | $592.00 | 8 | 37.50% | 1.974 |
 | **All 4 Combined** | **+$5,039.60** | **$1,139.25** | **22** | **45.45%** | **2.354** |
+
+---
+
+## Proxy Order Flow Filter Results (`Golden 3C Apex v2`)
+
+### `MES1! 5m` (`Nov 29 – Dec 30, 2026`, 1 Month)
+
+| Order Flow Filter | Net Profit | Max DD | Trades | Win % | Profit Factor | Long / Short Net |
+|---|---:|---:|---:|---:|---:|---|
+| Baseline (Filters OFF) | +$5,039.60 | $1,139.25 | 22 | 45.45% | 2.354 | +$2,487.55 / +$2,552.05 |
+| **Buyer/Seller Dominance ON (`55%`)** | **+$5,644.00** | $1,157.20 | 21 | 47.62% | **2.734** | +$2,912.75 / +$2,731.25 |
+| **RVOL ON (`1.0x` 20-bar Avg)** ⭐ | **+$5,941.60** | **$680.40** | 20 | **50.00%** | **3.106** | +$3,389.55 / +$2,552.05 |
+| Session CVD Trend ON | +$4,783.20 | $1,157.20 | 21 | 47.62% | 2.728 | +$2,937.40 / +$1,845.80 |
+| All 3 ON | +$5,021.45 | $1,157.20 | 19 | 52.63% | 2.883 | +$2,935.35 / +$2,086.10 |
+
+### `MNQ1! 15m` (`Sep 30 – Dec 30, 2026`, 3 Months)
+
+| Order Flow Filter | Net Profit | Max DD | Trades | Win % | Profit Factor | Long / Short Net |
+|---|---:|---:|---:|---:|---:|---|
+| Baseline (Filters OFF) | +$5,381.20 | $930.35 | 24 | 45.83% | 2.610 | +$947.30 / +$4,433.90 |
+| **Buyer/Seller Dominance ON (`55%`)** ⭐ | **+$5,712.90** | **$884.70** | 19 | **52.63%** | **3.594** | +$1,589.40 / +$4,123.50 |
+| RVOL ON (`1.0x` 20-bar Avg) | +$5,381.20 | $930.35 | 24 | 45.83% | 2.610 | +$947.30 / +$4,433.90 |
+| Session CVD Trend ON | +$346.30 | $886.05 | 17 | 29.41% | 1.128 | +$939.60 / -$593.30 |
