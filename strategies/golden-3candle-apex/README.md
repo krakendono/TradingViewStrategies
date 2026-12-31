@@ -62,3 +62,14 @@ Unified Apex 50K 10-account strategy combining 4 empirically filtered 3-candle s
 |---|---|---|---|---:|---:|---:|---:|---:|---:|
 | **Daily Morning Engine** | **`MES1! 5m`** | 1 mo | Engines 1–4 ON (E5 OFF or PDH/PDL+4H), **`RVOL = 1.0x`** | **+$5,941.60** | **$680.40** | 20 | 50.00% | **3.106** | -$521.55 |
 | **3-Month Sniper Engine** | **`MNQ1! 15m`** | 3 mo | Engines 1–5 ON (**E5 = `PDH/PDL Only`, `Override = OFF`**), **`Buyer/Seller Dom = 55%`** | **+$7,113.00** | **$884.70** | 21 | **57.14%** | **4.230** | -$492.60 |
+
+---
+
+## `MES1! 5m` Eval Mode (`$650` Risk) & `MGC1!` (Micro Gold) Cross-Asset Validation
+
+| Market & TF | Window | Settings | Net Profit | Max DD | Trades | Win % | PF | Largest Win | Largest Loss | Apex Check |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **`MES1! 5m` (Eval)** | 1 mo | **`$650` Risk**, Eng5 OFF, **`RVOL 1.0x`** | **+$7,327.40** | **$918.55** | 18 | **50.0%** | **2.885** | +$2,840.60 | -$655.85 | **PASS** |
+| **`MGC1! 5m`** | 1 mo | `$500` Risk, Eng5 OFF, **`RVOL 1.0x`** | **+$1,968.90** | $1,578.50 | 11 | 45.5% | **1.976** | +$1,186.40 | -$503.50 | **PASS** |
+| `MGC1! 15m` | 3 mo | `$500` Risk, Eng5 OFF, **`RVOL 1.0x`** | +$3,928.90 | $2,802.30 | 32 | 40.6% | 1.662 | +$1,269.20 | -$500.10 | Size at `$250-$300` |
+| `MGC1! 5m` | 1 mo | `$500` Risk, Eng5 ON + Dom 55% | -$768.00 | $2,566.80 | 14 | 28.6% | 0.759 | +$1,033.80 | -$503.50 | FAIL |
